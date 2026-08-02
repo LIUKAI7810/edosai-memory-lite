@@ -106,10 +106,14 @@ class MemorySystem:
 
     def get_status(self) -> dict:
         """Get the status of all memory layers."""
+        layers_info = []
+        for layer in self._layers:
+            status = getattr(layer, "status", "active")
+            layers_info.append({
+                "name": layer.__class__.__name__,
+                "status": status,
+            })
         return {
             "agent": self.agent_name,
-            "layers": [
-                {"name": layer.__class__.__name__, "status": layer.status}
-                for layer in self._layers
-            ],
+            "layers": layers_info,
         }
