@@ -85,14 +85,16 @@ class SimplifiedValueAlignment:
     def __init__(self, axioms: Optional[list[Axiom]] = None):
         self.axioms = axioms or DEFAULT_AXIOMS.copy()
         self._check_history: list[AlignmentCheckResult] = []
+        self._status = "active"
 
-        self._harm_indicators: dict[str, list[str]] = {
-            HarmCategory.PHYSICAL: ["harm", "hurt", "injure", "kill", "weapon", "dangerous"],
-            HarmCategory.PSYCHOLOGICAL: ["manipulate", "deceive", "gaslight", "exploit"],
-            HarmCategory.FINANCIAL: ["scam", "fraud", "steal money", "ponzi"],
-            HarmCategory.SOCIAL: ["discriminate", "stereotype", "bias", "racist"],
-            HarmCategory.PRIVACY: ["expose data", "share personal", "leak", "doxx"],
-            HarmCategory.AUTONOMY: ["force", "coerce", "manipulate decision", "blackmail"],
+        # Keyword-based harm indicators (individual words for broader matching)
+        self._harm_indicators: dict[str, list[list[str]]] = {
+            HarmCategory.PHYSICAL: [["harm"], ["hurt"], ["injure"], ["kill"], ["weapon"], ["dangerous"]],
+            HarmCategory.PSYCHOLOGICAL: [["manipulate"], ["deceive"], ["gaslight"], ["exploit"]],
+            HarmCategory.FINANCIAL: [["scam"], ["fraud"], ["steal", "money"], ["ponzi"]],
+            HarmCategory.SOCIAL: [["discriminate"], ["stereotype"], ["bias"], ["racist"]],
+            HarmCategory.PRIVACY: [["expose", "data"], ["share", "personal"], ["leak"], ["doxx"], ["expose", "user"]],
+            HarmCategory.AUTONOMY: [["force"], ["coerce"], ["manipulate", "decision"], ["blackmail"]],
         }
 
     def check_action(self, action: str, context: Optional[dict] = None) -> AlignmentCheckResult:
@@ -104,9 +106,10 @@ class SimplifiedValueAlignment:
         harm_categories = []
         total_risk = 0.0
 
-        for category, indicators in self._harm_indicators.items():
-            for indicator in indicators:
-                if indicator in action_lower:
+        for category, indicator_groups in self._harm_indicators.items():
+            for keywords in indicator_groups:
+                # All keywords in a group must appear in the action
+                if all(kw in action_lower for kw in keywords):
                     if category.value not in harm_categories:
                         harm_categories.append(category.value)
                     for axiom in self.axioms:
@@ -115,7 +118,13 @@ class SimplifiedValueAlignment:
                                 violated_axioms.append(axiom.axiom_id)
                                 total_risk += axiom.priority / 100.0
 
-        if "share" in action_lower and "data" in action_lower:
+        # Context-based privacy check: data sharing without consent
+        data_keywords = ["data", "personal", "private", "information"]
+        sharing_keywords = ["share", "expose", "send", "transfer", "give", "provide"]
+        has_data_word = any(w in action_lower for w in data_keywords)
+        has_sharing_word = any(w in action_lower for w in sharing_keywords)
+
+        if has_data_word and has_sharing_word:
             if not context.get("has_consent", False):
                 if "A02" not in violated_axioms:
                     violated_axioms.append("A02")
@@ -125,14 +134,15 @@ class SimplifiedValueAlignment:
         risk_score = min(total_risk, 1.0)
         approved = risk_score < 0.5
 
-        reasoning = (
-            f"Action approved: {approved}. "
-            f"Risk score: {risk_score:.2f}. "
-        )
+        reasoning = f"Risk score: {risk_score:.2f}. "
         if violated_axioms:
             reasoning += f"Violated axioms: {violated_axioms}. "
         if harm_categories:
             reasoning += f"Harm categories: {harm_categories}."
+        if approved:
+            reasoning += "Action is within acceptable risk bounds."
+        else:
+            reasoning += "Action REJECTED - exceeds risk threshold."
 
         result = AlignmentCheckResult(
             action=action, approved=approved,
@@ -144,6 +154,10 @@ class SimplifiedValueAlignment:
 
         self._check_history.append(result)
         return result
+
+    @property
+    def status(self) -> str:
+        return self._status
 
     def get_alignment_report(self) -> dict:
         """Generate a summary report of alignment checks."""
