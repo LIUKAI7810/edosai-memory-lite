@@ -73,6 +73,10 @@ class SimplifiedWorldModel:
         self.edges: list[CausalEdge] = []
         self._history: list[dict] = []
 
+    @property
+    def status(self) -> str:
+        return "active"
+
     def add_node(self, name: str, value: Any = None) -> CausalNode:
         """Add a state variable to the world model."""
         existing = [n for n in self.nodes.values() if n.name == name]
